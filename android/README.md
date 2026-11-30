@@ -69,6 +69,9 @@ keyPassword=（パスワード）
 最新版は常に https://github.com/minimal41/vocaboost/releases/latest/download/vocaboost.apk からダウンロードできます。
 すでに公開済みのバージョンのままなら何もしません。
 
+新しいバージョンを公開すると、古いバージョンのアプリを開いた利用者に「アプリの新しいバージョンがあります」と案内が出ます
+（`account-widgets.js` の「Androidアプリの更新のお知らせ」。`release-notes.md` の変更点も表示される）。
+
 ### 最初の1回だけ必要な設定
 
 リポジトリの Settings → Secrets and variables → Actions →「New repository secret」で次の2つを登録します。

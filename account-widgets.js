@@ -52,6 +52,164 @@
     document.addEventListener("DOMContentLoaded", initOfflineBanner);
   }
 
+  // ===== Androidアプリの更新のお知らせ =====
+  // アプリ（android/）はUser-Agentの末尾に「VocaboostApp/<バージョン>」を付けている。
+  // GitHubのReleasesにそれより新しいバージョンがあれば、更新を案内する。
+  // （サイト側の処理なので、APKを作り直さなくても全バージョンのアプリに表示される）
+  const APP_RELEASE_API = "https://api.github.com/repos/minimal41/vocaboost/releases/latest";
+  const APP_DOWNLOAD_URL = "https://github.com/minimal41/vocaboost/releases/latest/download/vocaboost.apk";
+  const APP_UPDATE_CACHE_KEY = "vocaboost_app_update";
+  const APP_UPDATE_SNOOZE_KEY = "vocaboost_app_update_snooze";
+  const APP_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6時間に1回だけ確認する
+  const APP_UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000; // 「あとで」を押したら1日は出さない
+
+  function compareVersions(a, b) {
+    const pa = String(a).split(".").map(n => parseInt(n, 10) || 0);
+    const pb = String(b).split(".").map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d !== 0) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function readJson(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null");
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { }
+  }
+
+  // リリースの説明から「変更点」の部分だけを取り出す（インストール方法の説明は除く）
+  function extractReleaseNotes(body) {
+    const text = String(body || "").split(/^##\s*インストール方法/m)[0];
+    return text.split("\n")
+      .map(line => line.trim())
+      .filter(line => line && !/^#/.test(line))
+      .map(line => line.replace(/\*\*/g, "").replace(/^[-*]\s*/, "・"))
+      .slice(0, 6)
+      .join("\n");
+  }
+
+  async function fetchLatestAppRelease() {
+    const cached = readJson(APP_UPDATE_CACHE_KEY);
+    if (cached && cached.checkedAt && Date.now() - cached.checkedAt < APP_UPDATE_CHECK_INTERVAL_MS) return cached;
+    const res = await fetch(APP_RELEASE_API, { headers: { Accept: "application/vnd.github+json" } });
+    if (!res.ok) throw new Error("release api " + res.status);
+    const json = await res.json();
+    const latest = {
+      checkedAt: Date.now(),
+      version: String(json.tag_name || "").replace(/^v/, ""),
+      notes: extractReleaseNotes(json.body)
+    };
+    writeJson(APP_UPDATE_CACHE_KEY, latest);
+    return latest;
+  }
+
+  function showAppUpdateNotice(current, latest) {
+    if (document.getElementById("vb-app-update")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "vb-app-update";
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.45);" +
+      "display:flex;align-items:flex-end;justify-content:center;padding:16px;box-sizing:border-box;";
+
+    const card = document.createElement("div");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", "vb-app-update-title");
+    card.style.cssText =
+      "width:100%;max-width:420px;background:var(--color-surface,#fff);color:var(--color-text,#222);" +
+      "border-radius:16px;padding:20px;box-sizing:border-box;box-shadow:0 8px 24px rgba(0,0,0,0.3);" +
+      "font-size:14px;line-height:1.6;";
+
+    const title = document.createElement("div");
+    title.id = "vb-app-update-title";
+    title.style.cssText = "font-size:17px;font-weight:bold;margin-bottom:6px;";
+    title.textContent = "アプリの新しいバージョンがあります";
+
+    const ver = document.createElement("div");
+    ver.style.cssText = "color:var(--color-text-sub,#666);font-size:13px;margin-bottom:10px;";
+    ver.textContent = "今のバージョン " + current + " → 新しいバージョン " + latest.version;
+
+    card.appendChild(title);
+    card.appendChild(ver);
+
+    if (latest.notes) {
+      const notes = document.createElement("div");
+      notes.style.cssText =
+        "white-space:pre-line;background:var(--color-bg,#eef2ff);border-radius:10px;" +
+        "padding:10px 12px;margin-bottom:10px;font-size:13px;";
+      notes.textContent = latest.notes;
+      card.appendChild(notes);
+    }
+
+    const hint = document.createElement("div");
+    hint.style.cssText = "color:var(--color-text-sub,#666);font-size:12px;margin-bottom:14px;";
+    hint.textContent = "「更新する」を押すとダウンロードが始まります。ダウンロードしたファイルを開くと、データやログイン状態はそのままで更新できます。";
+    card.appendChild(hint);
+
+    const buttons = document.createElement("div");
+    buttons.style.cssText = "display:flex;gap:10px;justify-content:flex-end;";
+
+    const later = document.createElement("button");
+    later.type = "button";
+    later.textContent = "あとで";
+    later.style.cssText =
+      "padding:10px 18px;border-radius:999px;border:1px solid var(--color-border,#ccc);" +
+      "background:transparent;color:var(--color-text,#222);font-size:14px;cursor:pointer;";
+
+    const update = document.createElement("a");
+    update.href = APP_DOWNLOAD_URL;
+    update.textContent = "更新する";
+    update.style.cssText =
+      "padding:10px 22px;border-radius:999px;background:var(--color-accent,#191970);" +
+      "color:var(--color-accent-text,#fff);font-size:14px;font-weight:bold;text-decoration:none;";
+
+    function close() {
+      writeJson(APP_UPDATE_SNOOZE_KEY, { version: latest.version, until: Date.now() + APP_UPDATE_SNOOZE_MS });
+      overlay.remove();
+    }
+    later.addEventListener("click", close);
+    // ダウンロードはアプリの外（ブラウザ）で行われるので、案内はすぐ閉じる
+    update.addEventListener("click", () => setTimeout(close, 0));
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+
+    buttons.appendChild(later);
+    buttons.appendChild(update);
+    card.appendChild(buttons);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  }
+
+  async function checkAppUpdate() {
+    const m = /VocaboostApp\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent || "");
+    if (!m || !navigator.onLine) return;
+    const current = m[1];
+    try {
+      const latest = await fetchLatestAppRelease();
+      if (!latest.version || compareVersions(latest.version, current) <= 0) return;
+      const snooze = readJson(APP_UPDATE_SNOOZE_KEY);
+      if (snooze && snooze.version === latest.version && Date.now() < snooze.until) return;
+      showAppUpdateNotice(current, latest);
+    } catch (e) {
+      console.warn("account-widgets: failed to check app update", e);
+    }
+  }
+
+  if (document.body) {
+    checkAppUpdate();
+  } else {
+    document.addEventListener("DOMContentLoaded", checkAppUpdate);
+  }
+
   // ===== 単語帳キャッシュ(book_*)の上限管理 =====
   // list.html/view.htmlは、開いた単語帳ごとに作成者の写真(base64のdata URL)を
   // 含んだキャッシュを book_{id} というキーでlocalStorageに保存し続けており、
