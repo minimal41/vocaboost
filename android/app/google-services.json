@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "152062126332",
+    "project_id": "quiz1-4ffdc",
+    "storage_bucket": "quiz1-4ffdc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:152062126332:android:be33044a275e959f214f79",
+        "android_client_info": {
+          "package_name": "com.minimal41.vocaboost"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDti4bQuWqJX-e9GacAwNlNOvnl3lOidOE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
