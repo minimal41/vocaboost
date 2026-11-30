@@ -42,6 +42,11 @@
 
 `PUSH_WORKER_URL`・`PUSH_VAPID_KEY` のどちらかが空の間は、設定画面に「準備中」と表示されます。
 
+## 📱 Androidアプリ版
+
+`android/` に、サイトをアプリとして表示する Android アプリ（APK）のプロジェクトがあります。
+ビルド方法などは [android/README.md](./android/README.md) を参照してください。
+
 ## 📅 更新履歴
 
 詳細なアップデート内容は [update.html](./quiz1/update.html) をご確認ください。
