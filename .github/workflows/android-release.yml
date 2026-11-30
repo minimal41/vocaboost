@@ -1,0 +1,122 @@
+# Androidアプリ（android/）のAPKをビルドして、GitHubのReleasesに公開する。
+#
+# 使い方: android/app/build.gradle の versionCode と versionName を上げて main にpushするだけ。
+# まだReleasesに無いバージョン（タグ v<versionName>）のときだけ公開する。
+# 「Actions」タブ →「Androidアプリを公開」→「Run workflow」から手動で動かすこともできる。
+#
+# 事前に、リポジトリの Settings → Secrets and variables → Actions に次の2つを登録しておくこと。
+#   ANDROID_KEYSTORE_BASE64   署名鍵（vocaboost-release.jks）をBase64にした文字列
+#   ANDROID_KEYSTORE_PASSWORD 署名鍵のパスワード
+name: Androidアプリを公開
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: バージョンを確認
+        id: version
+        run: |
+          name=$(sed -n 's/^ *versionName "\(.*\)"/\1/p' android/app/build.gradle)
+          if [ -z "$name" ]; then echo "::error::versionName が見つかりません"; exit 1; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "tag=v$name" >> "$GITHUB_OUTPUT"
+          if gh release view "v$name" >/dev/null 2>&1; then
+            echo "v$name は公開済みのため、何もしません（新しく公開するには versionName を上げてください）"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: 必要な設定がそろっているか確認
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::署名鍵のSecrets（ANDROID_KEYSTORE_BASE64・ANDROID_KEYSTORE_PASSWORD）が登録されていません"
+            exit 1
+          fi
+          if [ ! -f android/app/google-services.json ]; then
+            echo "::error::android/app/google-services.json がありません（プッシュ通知に必要です）"
+            exit 1
+          fi
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+      - uses: actions/setup-java@v4
+        if: steps.version.outputs.exists == 'false'
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: 署名鍵を用意
+        if: steps.version.outputs.exists == 'false'
+        working-directory: android
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > vocaboost-release.jks
+          {
+            echo "storeFile=vocaboost-release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=vocaboost"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > keystore.properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+      - name: APKをビルド
+        if: steps.version.outputs.exists == 'false'
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Releasesに公開
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk vocaboost.apk
+          {
+            if [ -f android/release-notes.md ]; then
+              cat android/release-notes.md
+              echo
+            fi
+            cat <<'NOTES'
+          ## インストール方法（Android 7.0 以降）
+          1. 下の「Assets」にある **vocaboost.apk** をタップしてダウンロード
+          2. ダウンロードしたファイルを開く
+          3. 「この提供元のアプリを許可」と出たら許可する
+          4. 「Play プロテクト」の警告が出たら「詳細」→「インストールする」
+
+          更新するときは、新しい APK をそのままインストールすれば上書きされます（データやログイン状態は消えません）。
+          NOTES
+          } > notes.md
+          gh release create "$TAG" vocaboost.apk \
+            --title "Vocaboost $NAME" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NAME: ${{ steps.version.outputs.name }}
+
+      - name: 署名鍵を削除
+        if: always()
+        run: rm -f android/vocaboost-release.jks android/keystore.properties

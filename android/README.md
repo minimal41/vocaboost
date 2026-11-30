@@ -57,9 +57,30 @@ keyPassword=（パスワード）
 
 **同じ鍵で署名しないと、インストール済みのアプリに上書き更新できません。** 署名鍵とパスワードはなくさないよう大切に保管し、公開リポジトリには絶対に置かないでください。
 
-### アプリを更新するとき
+## 新しいバージョンを公開する（自動）
 
-`app/build.gradle` の `versionCode` を 1 増やし、`versionName` も上げてからビルドしてください。
+`.github/workflows/android-release.yml` により、GitHub Actions が APK をビルドして Releases に公開します。
+
+1. `app/build.gradle` の `versionCode` を 1 増やし、`versionName` を上げる（例: `versionCode 3` / `versionName "1.2.0"`）
+2. `release-notes.md` に変更点を書く（Releases の説明欄の先頭に入る。無くてもよい）
+3. main に push する
+
+数分で `v<versionName>` のリリースができ、`vocaboost.apk` が添付されます。
+最新版は常に https://github.com/minimal41/vocaboost/releases/latest/download/vocaboost.apk からダウンロードできます。
+すでに公開済みのバージョンのままなら何もしません。
+
+### 最初の1回だけ必要な設定
+
+リポジトリの Settings → Secrets and variables → Actions →「New repository secret」で次の2つを登録します。
+
+| Name | Secret |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | 署名鍵（`vocaboost-release.jks`）を Base64 にした文字列 |
+| `ANDROID_KEYSTORE_PASSWORD` | 署名鍵のパスワード（`keystore.properties` の `storePassword`） |
+
+Base64 の文字列は、Mac / Linux なら `base64 -i vocaboost-release.jks`、
+Windows（PowerShell）なら `[Convert]::ToBase64String([IO.File]::ReadAllBytes("vocaboost-release.jks"))` で作れます。
+また、`app/google-services.json`（プッシュ通知用）が無いと公開されません。
 
 ### 開くページを変えたいとき
 
