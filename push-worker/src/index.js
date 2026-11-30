@@ -265,7 +265,9 @@ async function sendToTokens(projectId, accessToken, tokens, data) {
           token,
           data,
           // 端末がスリープ中でもすぐ届くようにし、届かなかった場合は1日で破棄する
-          webpush: { headers: { Urgency: "high", TTL: String(24 * 60 * 60) } }
+          webpush: { headers: { Urgency: "high", TTL: String(24 * 60 * 60) } },
+          // Androidアプリ（android/）の端末向け。Web向けの端末には使われない
+          android: { priority: "HIGH", ttl: "86400s" }
         }
       })
     });

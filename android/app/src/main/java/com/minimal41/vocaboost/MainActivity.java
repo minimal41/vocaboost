@@ -4,10 +4,13 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,6 +28,11 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
+
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,8 +48,11 @@ import java.util.Set;
  */
 public class MainActivity extends Activity {
 
+    /** サイトの場所（通知をタップしたときに開くページもここが基準） */
+    static final String SITE_BASE_URL = "https://minimal41.github.io/vocaboost/";
+
     /** アプリ起動時に開くページ */
-    private static final String START_URL = "https://minimal41.github.io/vocaboost/index.html";
+    private static final String START_URL = SITE_BASE_URL + "index.html";
 
     /** アプリ内で開くホスト。これ以外のリンクはブラウザなど外部アプリで開く */
     private static final Set<String> IN_APP_HOSTS = new HashSet<>(Arrays.asList(
@@ -53,6 +64,10 @@ public class MainActivity extends Activity {
 
     private static final int REQ_FILE_CHOOSER = 1;
     private static final int REQ_SAVE_FILE = 2;
+    private static final int REQ_NOTIFICATION_PERMISSION = 3;
+
+    private static final String PREFS = "vocaboost";
+    private static final String PREF_NOTIFICATION_ASKED = "notification_permission_asked";
 
     private WebView webView;
     private ProgressBar progressBar;
@@ -60,6 +75,7 @@ public class MainActivity extends Activity {
     private byte[] pendingSaveBytes;
     private String lastFailedUrl;
     private String bridgeScript;
+    private String pendingPermissionCallbackId;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -127,8 +143,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        Uri data = intent.getData();
-        if (data != null) webView.loadUrl(data.toString());
+        if (intent.getData() != null) webView.loadUrl(urlFromIntent(intent));
     }
 
     private String urlFromIntent(Intent intent) {
@@ -285,6 +300,64 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_NOTIFICATION_PERMISSION || pendingPermissionCallbackId == null) return;
+        String id = pendingPermissionCallbackId;
+        pendingPermissionCallbackId = null;
+        resolveJs(id, true, notificationPermissionState());
+    }
+
+    // ===== プッシュ通知 =====
+
+    private boolean isPushAvailable() {
+        return !FirebaseApp.getApps(this).isEmpty();
+    }
+
+    /** Web の Notification.permission と同じ "granted" / "denied" / "default" を返す */
+    private String notificationPermissionState() {
+        NotificationCheck nm = new NotificationCheck(this);
+        if (nm.enabled()) return "granted";
+        if (Build.VERSION.SDK_INT < 33) return "denied"; // 端末の設定でオフにされている
+        boolean asked = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_NOTIFICATION_ASKED, false);
+        // 一度断られた後、さらに断られる（または「今後表示しない」）と、もうダイアログは出せない
+        if (asked && !shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) {
+            return "denied";
+        }
+        return "default";
+    }
+
+    /** ページ側（account-widgets.js）の __vocaboostNativeResolve に結果を返す */
+    private void resolveJs(String id, boolean ok, String value) {
+        String js = "window.__vocaboostNativeResolve && window.__vocaboostNativeResolve("
+                + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(value == null ? "" : value) + ")";
+        runOnUiThread(() -> webView.evaluateJavascript(js, null));
+    }
+
+    /** 通知が許可されているかどうか（Android 13 未満は端末の設定だけで決まる） */
+    private static class NotificationCheck {
+        private final Activity activity;
+
+        NotificationCheck(Activity activity) {
+            this.activity = activity;
+        }
+
+        boolean enabled() {
+            android.app.NotificationManager nm = activity.getSystemService(android.app.NotificationManager.class);
+            if (!nm.areNotificationsEnabled()) return false;
+            if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.NotificationChannel ch = nm.getNotificationChannel(PushService.CHANNEL_ID);
+                if (ch != null && ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return false;
+            }
+            return true;
+        }
+    }
+
     /** ページの JavaScript から呼び出せる処理 */
     private class Bridge {
         @JavascriptInterface
@@ -322,6 +395,78 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isApp() {
             return true;
+        }
+
+        @JavascriptInterface
+        public boolean pushAvailable() {
+            return isPushAvailable();
+        }
+
+        @JavascriptInterface
+        public String notificationPermission() {
+            return notificationPermissionState();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission(String id) {
+            runOnUiThread(() -> {
+                PushService.ensureChannel(MainActivity.this);
+                String state = notificationPermissionState();
+                if (Build.VERSION.SDK_INT < 33 || !"default".equals(state)) {
+                    resolveJs(id, true, state);
+                    return;
+                }
+                if (pendingPermissionCallbackId != null) resolveJs(pendingPermissionCallbackId, true, "default");
+                pendingPermissionCallbackId = id;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NOTIFICATION_ASKED, true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                        REQ_NOTIFICATION_PERMISSION);
+            });
+        }
+
+        @JavascriptInterface
+        public void getPushToken(String id) {
+            if (!isPushAvailable()) {
+                resolveJs(id, false, "プッシュ通知の設定がありません");
+                return;
+            }
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (task.isSuccessful() && task.getResult() != null) {
+                    resolveJs(id, true, task.getResult());
+                } else {
+                    Exception e = task.getException();
+                    resolveJs(id, false, "通知の登録に失敗しました" + (e != null ? ": " + e.getMessage() : ""));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void deletePushToken(String id) {
+            if (!isPushAvailable()) {
+                resolveJs(id, true, "");
+                return;
+            }
+            FirebaseMessaging.getInstance().deleteToken().addOnCompleteListener(task ->
+                    resolveJs(id, task.isSuccessful(), task.isSuccessful() ? "" : "通知の解除に失敗しました"));
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(() -> {
+                Intent intent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                } else {
+                    intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName()));
+                }
+                try {
+                    startActivity(intent);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "設定画面を開けませんでした", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
     }
 

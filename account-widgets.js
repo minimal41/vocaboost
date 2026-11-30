@@ -498,7 +498,46 @@
   }
 
   function isPushSupported() {
+    if (nativeApp) return true;
     return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  }
+
+  // ===== Androidアプリ（android/）内で開かれている場合 =====
+  // アプリ内のWebViewではWebプッシュが使えないため、アプリ側（ネイティブのFirebase Cloud Messaging）に
+  // 許可の確認・トークンの取得を任せる。取得したトークンはWebと同じ pushTokens に保存するので、
+  // push-worker からはWebの端末と同じように送信できる。
+  const appBridge = window.VocaboostApp || null;
+  // 通知に対応したアプリ（1.1.0以降）で、Firebaseの設定が入っているときだけ使う
+  const nativeApp = appBridge && typeof appBridge.pushAvailable === "function" && appBridge.pushAvailable()
+    ? appBridge : null;
+
+  const nativePending = {};
+  let nativeSeq = 0;
+  // アプリ側の処理が終わると、アプリから呼ばれる
+  window.__vocaboostNativeResolve = function (id, ok, value) {
+    const p = nativePending[id];
+    if (!p) return;
+    delete nativePending[id];
+    clearTimeout(p.timer);
+    if (ok) p.resolve(value);
+    else p.reject(new Error(value || "アプリでの処理に失敗しました"));
+  };
+
+  function callNative(method) {
+    return new Promise((resolve, reject) => {
+      const id = String(++nativeSeq);
+      const timer = setTimeout(() => {
+        delete nativePending[id];
+        reject(new Error("timeout"));
+      }, 120000);
+      nativePending[id] = { resolve, reject, timer };
+      nativeApp[method](id);
+    });
+  }
+
+  // "granted" / "denied" / "default"（Notification.permission と同じ値）
+  function pushPermission() {
+    return nativeApp ? nativeApp.notificationPermission() : Notification.permission;
   }
 
   function loadPushState() {
@@ -548,6 +587,7 @@
   }
 
   async function fetchPushToken() {
+    if (nativeApp) return callNative("getPushToken");
     await loadMessagingSdk();
     // service-worker.js はindex.htmlでしか登録していないため、他のページから有効にした場合に備えて
     // ここでも登録する（登録済みなら同じ登録がそのまま返る）
@@ -581,6 +621,10 @@
   // 無効になったトークンはpush-workerが送信時に自動で削除する）
   async function deleteFcmToken() {
     try {
+      if (nativeApp) {
+        await callNative("deletePushToken");
+        return;
+      }
       await loadMessagingSdk();
       await firebase.messaging().deleteToken();
     } catch (e) {
@@ -601,7 +645,19 @@
 
   // settings.html の表示用。
   // "pc" / "unsupported" / "needs_install" / "not_configured" / "denied" / "enabled" / "disabled"
+  // アプリ内では "app_outdated"（通知に対応していない古いアプリ）/ "app_denied"（端末の設定でオフ）も返す
   function getPushStatus() {
+    if (appBridge && !nativeApp) {
+      return typeof appBridge.pushAvailable === "function" ? "not_configured" : "app_outdated";
+    }
+    if (nativeApp) {
+      if (!PUSH_WORKER_URL) return "not_configured";
+      const permission = pushPermission();
+      if (permission === "denied") return "app_denied";
+      const nativeState = loadPushState();
+      if (nativeState && nativeState.uid === currentPushUid() && permission === "granted") return "enabled";
+      return "disabled";
+    }
     if (!isMobileDevice()) return "pc";
     if (isIOSDevice() && !isStandaloneApp()) return "needs_install";
     if (!isPushSupported()) return "unsupported";
@@ -616,7 +672,9 @@
     const user = firebase.auth().currentUser;
     if (!user) throw new Error("ログインしてください");
     // iOSでは許可を求めるダイアログはボタン操作の直後にしか出せないため、他の処理より先に呼ぶ
-    const permission = await Notification.requestPermission();
+    const permission = nativeApp
+      ? await callNative("requestNotificationPermission")
+      : await Notification.requestPermission();
     if (permission !== "granted") return getPushStatus();
 
     const token = await fetchPushToken();
@@ -643,7 +701,8 @@
   // 別のアカウントでログインし直された場合の後始末を行う。
   async function syncPushToken(user) {
     const state = loadPushState();
-    if (!state || !PUSH_VAPID_KEY || !isPushSupported()) return;
+    if (!state || !isPushSupported()) return;
+    if (!nativeApp && !PUSH_VAPID_KEY) return;
 
     // 前のアカウントのトークンが残っていると、そのアカウント宛ての通知がこの端末に届き続けてしまう。
     // 前のアカウントのpushTokensは今のアカウントでは削除できないため、FCMのトークンごと無効にする。
@@ -652,7 +711,7 @@
       await deleteFcmToken();
       return;
     }
-    if (Notification.permission !== "granted") {
+    if (pushPermission() !== "granted") {
       clearPushState();
       await deletePushTokenDoc(state.token);
       return;
@@ -696,7 +755,11 @@
   window.VOCABOOST_PUSH = {
     getStatus: getPushStatus,
     enable: enablePush,
-    disable: disablePush
+    disable: disablePush,
+    // アプリ内で通知がオフになっているとき、端末の通知設定画面を開く
+    openAppSettings: function () {
+      if (appBridge && typeof appBridge.openNotificationSettings === "function") appBridge.openNotificationSettings();
+    }
   };
 
   // service-worker.js がプッシュ通知を受け取った時刻。これが通知ベルのキャッシュより新しければ、

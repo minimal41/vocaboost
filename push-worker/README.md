@@ -40,6 +40,8 @@ Workerは依頼者のログインを確認し、宛先ユーザーのスマホ�
 
 ## 補足
 
+- Androidアプリ（`android/`）の端末にも、同じ `pushTokens` から送信します。`src/index.js` を変更したときは `npx wrangler deploy` で再デプロイが必要です。
+
 - 管理者のメールアドレスは `wrangler.toml` の `ADMIN_EMAILS` にもある。管理者を変更したら、ここも書き換えて再デプロイする。
 - 呼び出し元のサイトを限定したい場合は、`wrangler.toml` の `[vars]` に `ALLOWED_ORIGIN = "https://（サイトのドメイン）"` を追加する（無くても、ログイン中のユーザーしか送信を依頼できない）。
 - 送信の記録は Cloudflare のダッシュボード（Workers → vocaboost-push → ログ）か `npx wrangler tail` で確認できる。

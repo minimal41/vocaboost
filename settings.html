@@ -868,6 +868,8 @@
       unsupported: "このブラウザはプッシュ通知に対応していません。",
       not_configured: "プッシュ通知は現在準備中です。",
       denied: "通知がブロックされています。端末の設定（またはブラウザのサイト設定）からこのサイトの通知を許可してください。",
+      app_outdated: "このバージョンのアプリはプッシュ通知に対応していません。アプリを最新版に更新してください。",
+      app_denied: "通知がオフになっています。端末の設定でVocaboostアプリの通知を許可してください。",
       enabled: "",
       disabled: ""
     };
@@ -884,6 +886,14 @@
       toggle.checked = status === "enabled";
       toggle.disabled = status !== "enabled" && status !== "disabled";
       msg.textContent = PUSH_STATUS_MESSAGES[status] || "";
+      if (status === "app_denied" && window.VOCABOOST_PUSH.openAppSettings) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "通知の設定を開く";
+        btn.style.marginLeft = "8px";
+        btn.addEventListener("click", () => window.VOCABOOST_PUSH.openAppSettings());
+        msg.appendChild(btn);
+      }
     }
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -893,9 +903,15 @@
       renderPushSetting(window.VOCABOOST_PUSH.getStatus());
       // ログイン確認が終わると「別アカウントで有効にした設定」かどうかが確定するため描画し直す
       auth.onAuthStateChanged(() => renderPushSetting(window.VOCABOOST_PUSH.getStatus()));
+      // 端末の設定画面で通知を許可して戻ってきたときに表示を更新する（アプリ内）
+      let pushChanging = false;
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && !pushChanging) renderPushSetting(window.VOCABOOST_PUSH.getStatus());
+      });
 
       toggle.addEventListener("change", async () => {
         const turningOn = toggle.checked;
+        pushChanging = true;
         toggle.disabled = true;
         msg.textContent = turningOn ? "設定しています..." : "解除しています...";
         try {
@@ -909,12 +925,14 @@
           console.error("settings: failed to change push setting", e);
           renderPushSetting(window.VOCABOOST_PUSH.getStatus());
           msg.textContent = "設定を変更できませんでした: " + e.message;
+        } finally {
+          pushChanging = false;
         }
       });
     });
   </script>
 
-  <script src="account-widgets.js?v=20261127"></script>
+  <script src="account-widgets.js?v=20261130"></script>
   <script src="analytics-tracker.js"></script>
 </body>
 

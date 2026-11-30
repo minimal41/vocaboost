@@ -13,7 +13,23 @@ Webサイト（https://minimal41.github.io/vocaboost/）をそのまま表示す
 - 通信できないときは「再読み込み」画面を表示
 - 端末のダークモードに合わせた表示
 
-※ Webプッシュ通知は Android の WebView では使えないため、アプリ内では通知設定が「非対応」になります。
+- プッシュ通知（1.1.0以降。下の「プッシュ通知の設定」が必要）
+
+## プッシュ通知の設定
+
+アプリ内の WebView では Web プッシュが使えないため、アプリでは Android 用の Firebase Cloud Messaging で通知を受け取ります。
+仕組みは Web 版と同じで、アプリで取得した端末のトークンを `pushTokens` に保存し、`push-worker` がそこへ送信します
+（ページ側の処理は `account-widgets.js` の「Androidアプリ内で開かれている場合」）。
+
+有効にするには、次の作業が必要です。
+
+1. Firebaseコンソール →「プロジェクトの設定」→「マイアプリ」→「アプリを追加」→ Android を選ぶ
+2. パッケージ名に `com.minimal41.vocaboost` を入力して登録する（ニックネームは自由、SHA-1 は空欄でよい）
+3. ダウンロードした `google-services.json` を `android/app/google-services.json` に置く（このファイルは公開しても問題ない）
+4. `push-worker` を再デプロイする（Android 端末向けの設定を追加したため）
+5. APK をビルドし直す
+
+`google-services.json` がない場合は、通知なしのアプリとしてビルドされます（設定画面には「準備中」と表示）。
 
 ## APK のビルド方法
 
