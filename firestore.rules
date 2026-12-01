@@ -74,6 +74,19 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin();
+
+      // 学習の記録（テストの正解済み learned・暗記の「覚えた」known、単語帳IDごと）。
+      // 別の端末でも同じ記録を使えるようにするためのもので（progress-sync.js）、
+      // 本人だけが読み書きできる。
+      match /studyProgress/{bookId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['learned', 'learnedAt', 'known', 'knownAt', 'updatedAt'])
+          && (!('learned' in request.resource.data) || (request.resource.data.learned is list && request.resource.data.learned.size() <= 5000))
+          && (!('known' in request.resource.data) || (request.resource.data.known is list && request.resource.data.known.size() <= 5000))
+          && (!('learnedAt' in request.resource.data) || request.resource.data.learnedAt is number)
+          && (!('knownAt' in request.resource.data) || request.resource.data.knownAt is number);
+      }
     }
 
     // 単語帳。所有者は自分の単語帳を自由に読み書きでき、

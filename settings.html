@@ -615,6 +615,7 @@
       "vocaboost_push",
       "learnedWords",
       "flashKnownWords",
+      "vocaboost_progressMeta",
       "vocaboost_deviceId"
     ];
 
@@ -622,7 +623,7 @@
     function isOfflineAssetUrl(url) {
       const path = new URL(url).pathname;
       return /\/offline\/(index|flash|test)\.html$/.test(path) ||
-        /\/(offline-storage\.js|offline-fallback\.html|style\.css|theme\.js|manifest\.json)$/.test(path) ||
+        /\/(offline-storage\.js|progress-sync\.js|offline-fallback\.html|style\.css|theme\.js|manifest\.json)$/.test(path) ||
         /\/images\//.test(path) ||
         /__sw_meta__/.test(path);
     }

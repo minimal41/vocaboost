@@ -394,6 +394,7 @@
   </footer>
 
   <script src="../offline-storage.js"></script>
+  <script src="../progress-sync.js"></script>
   <script>
     const id = new URLSearchParams(location.search).get("id");
     const savedBook = window.VOCABOOST_GET_OFFLINE_BOOK(id);
@@ -423,12 +424,18 @@
     }
     if (!Array.isArray(known[id])) known[id] = [];
 
+    // この単語帳の分だけを書き換える（他の単語帳の記録は、別のタブや同期で
+    // 更新されていることがあるため、保存のたびに読み直して上書きしないようにする）
     function saveKnown() {
       try {
-        localStorage.setItem("flashKnownWords", JSON.stringify(known));
+        const all = JSON.parse(localStorage.getItem("flashKnownWords")) || {};
+        all[id] = known[id];
+        localStorage.setItem("flashKnownWords", JSON.stringify(all));
       } catch (e) {
         console.warn("チェック済みの記録を保存できませんでした（端末の保存容量不足の可能性）", e);
       }
+      // ログイン中のアカウントにも保存し、別の端末と同期する（progress-sync.js）
+      if (window.VOCABOOST_PROGRESS) VOCABOOST_PROGRESS.touch("flashKnownWords", id);
     }
 
     function setKnown(word, isKnown) {

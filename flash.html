@@ -405,6 +405,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="progress-sync.js?v=20261201"></script>
 
   <script>
     // 他ページと同じFirebase SDK(compatビルド, 9.23.0)で統一する。
@@ -546,12 +547,28 @@
     }
     if (!Array.isArray(known[id])) known[id] = [];
 
+    // ログイン中は「覚えた」の記録をアカウントと同期する（別の端末でチェックした単語も反映される）
+    VOCABOOST_PROGRESS.start(db, auth, id, (kind, list) => {
+      if (kind !== "flashKnownWords") return;
+      known[id] = list;
+      updateKnownCount();
+      if (quizCard.style.display === "flex" && words[i]) {
+        document.getElementById("knownCheck").checked = known[id].includes(words[i].front);
+      }
+    });
+
+    // この単語帳の分だけを書き換える（他の単語帳の記録は、別のタブや同期で
+    // 更新されていることがあるため、保存のたびに読み直して上書きしないようにする）
     function saveKnown() {
       try {
-        localStorage.setItem("flashKnownWords", JSON.stringify(known));
+        const all = JSON.parse(localStorage.getItem("flashKnownWords")) || {};
+        all[id] = known[id];
+        localStorage.setItem("flashKnownWords", JSON.stringify(all));
       } catch (e) {
         console.warn("チェック済みの記録を保存できませんでした（端末の保存容量不足の可能性）", e);
       }
+      // ログイン中のアカウントにも保存し、別の端末と同期する（progress-sync.js）
+      if (window.VOCABOOST_PROGRESS) VOCABOOST_PROGRESS.touch("flashKnownWords", id);
     }
 
     function setKnown(word, isKnown) {
