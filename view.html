@@ -957,7 +957,7 @@
       const withBookLinks = escapeHtml(book.description).replace(
         /\[([^\]\n]{1,100})\]\((?:https:\/\/minimal41\.github\.io\/vocaboost\/)?view\.html\?id=([A-Za-z0-9_-]{1,100})\)/g,
         (m, title, bookId) => {
-          bookLinks.push(`<a class="bookLinkBtn" href="view.html?id=${bookId}">📘 ${title}</a>`);
+          bookLinks.push(`<a class="bookLinkBtn" href="view.html?id=${bookId}">${title}</a>`);
           return `\u0000${bookLinks.length - 1}\u0000`;
         }
       );
