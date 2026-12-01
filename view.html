@@ -194,6 +194,15 @@
     #words{
       user-select: none;
     }
+    .wordsLoading {
+      padding: 10px 0;
+      font-size: 13px;
+      color: var(--color-text-sub);
+      text-align: center;
+    }
+    .wordsLoading:empty {
+      padding: 0;
+    }
 
     #btn3{
       user-select: none;
@@ -595,18 +604,151 @@
       }
     }
 
+    // ===== 単語一覧（少しずつ読み込む） =====
+    // 単語数の多い単語帳を開いたとき、全単語を一度に取得・表示すると時間がかかるため、
+    // WORDS_PAGE_SIZE件ずつFirestoreから取得し、一覧の下端が画面に近づいたら次を取得して表示する。
+    // 並び替え(order)フィールドで取得する。まだ並び替え機能導入前（orderフィールド未付与）の
+    // 単語帳では該当クエリの結果が空になるため、その場合は作成日時順にフォールバックする。
+    const WORDS_PAGE_SIZE = 50;
+    let wordsOrderField = "order";
+    let lastWordDoc = null;
+    let allWordsFetched = false;
+    let fetchingWords = null;
+    let renderedCount = 0;
+
+    function escapeWordHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    // 次の単語をlimit件取得する（limitが0なら残りすべて）。取得中に呼ばれたら同じ処理を待つ
+    function fetchNextWords(limit = WORDS_PAGE_SIZE) {
+      if (allWordsFetched) return Promise.resolve();
+      if (fetchingWords) return fetchingWords;
+      const wordsRef = db.collection("wordbooks").doc(id).collection("words");
+      const buildQuery = () => {
+        let q = wordsRef.orderBy(wordsOrderField);
+        if (lastWordDoc) q = q.startAfter(lastWordDoc);
+        return limit ? q.limit(limit) : q;
+      };
+      fetchingWords = (async () => {
+        let snap = await buildQuery().get();
+        if (snap.empty && !lastWordDoc && wordsOrderField === "order") {
+          wordsOrderField = "createdAt";
+          snap = await buildQuery().get();
+        }
+        snap.forEach(d => {
+          const data = d.data();
+          offlineWords.push({
+            front: data.front || "",
+            hint: data.hint || "",
+            back: data.back || "",
+            note: data.note || ""
+          });
+        });
+        if (snap.docs.length) lastWordDoc = snap.docs[snap.docs.length - 1];
+        if (!limit || snap.docs.length < limit) allWordsFetched = true;
+      })().finally(() => { fetchingWords = null; });
+      return fetchingWords;
+    }
+
+    // 残りの単語をすべて取得する（オフライン保存用。表示は増やさない）
+    async function loadAllWords() {
+      // スクロールでの取得中ならそれを待ってから、残りをまとめて取得する
+      while (!allWordsFetched) await fetchNextWords(0);
+    }
+
+    // 取得済みでまだ表示していない単語を、最大WORDS_PAGE_SIZE件表示する
+    function renderMoreWords() {
+      const end = Math.min(offlineWords.length, renderedCount + WORDS_PAGE_SIZE);
+      let html = "";
+      for (let k = renderedCount; k < end; k++) {
+        const w = offlineWords[k];
+        const hintHtml = w.hint
+          ? `<div class="wordHint">ヒント: ${escapeWordHtml(w.hint)}</div>`
+          : "";
+        html += `
+        <div class="word">
+          <div class="wordMain">
+            <span class="wordNum">${k + 1}.</span>
+            <span>${escapeWordHtml(w.front)} - ${escapeWordHtml(w.back)}</span>
+          </div>
+          ${hintHtml}
+        </div>
+      `;
+      }
+      renderedCount = end;
+      document.getElementById("words").insertAdjacentHTML("beforeend", html);
+    }
+
+    function hasMoreWords() {
+      return renderedCount < offlineWords.length || !allWordsFetched;
+    }
+
+    // 一覧の下に置いた目印が画面に近づいたら、次の単語を表示する
+    function setupWordsScrollLoading() {
+      const wordsDiv = document.getElementById("words");
+      let sentinel = document.getElementById("wordsSentinel");
+      if (!sentinel) {
+        sentinel = document.createElement("div");
+        sentinel.id = "wordsSentinel";
+        sentinel.className = "wordsLoading";
+        wordsDiv.after(sentinel);
+      }
+      let busy = false;
+
+      async function loadMore() {
+        if (busy) return;
+        busy = true;
+        try {
+          while (hasMoreWords() && isNearBottom()) {
+            if (renderedCount >= offlineWords.length) {
+              sentinel.textContent = "読み込み中...";
+              await fetchNextWords();
+            }
+            renderMoreWords();
+          }
+        } catch (e) {
+          console.error("単語の読み込みに失敗しました", e);
+          sentinel.textContent = "読み込みに失敗しました（タップで再試行）";
+          sentinel.onclick = () => { sentinel.onclick = null; loadMore(); };
+          busy = false;
+          return;
+        }
+        busy = false;
+        sentinel.textContent = "";
+        if (!hasMoreWords()) observer.disconnect();
+      }
+
+      function isNearBottom() {
+        return sentinel.getBoundingClientRect().top < window.innerHeight + 600;
+      }
+
+      if (!("IntersectionObserver" in window)) {
+        // 古いブラウザでは、少しずつではなく残りをまとめて表示する
+        loadAllWords().then(() => {
+          while (renderedCount < offlineWords.length) renderMoreWords();
+        });
+        return;
+      }
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting)) loadMore();
+      }, { rootMargin: "0px 0px 600px 0px" });
+      observer.observe(sentinel);
+    }
+
     // 単語帳情報を先に取得
     (async function () {
-    const bookSnap = await db.collection("wordbooks").doc(id).get();
-
-    // 単語一覧：並び替え(order)フィールドで取得する。
-    // まだ並び替え機能導入前（orderフィールド未付与）の単語帳では
-    // 該当クエリの結果が空になるため、その場合は作成日時順にフォールバックする
-    let wSnap = await db.collection("wordbooks").doc(id).collection("words").orderBy("order").get();
-
-    if (wSnap.empty) {
-      wSnap = await db.collection("wordbooks").doc(id).collection("words").orderBy("createdAt").get();
-    }
+    // 単語数の多い単語帳でも早く表示できるよう、単語は最初の1ページ分だけ取得し、
+    // 残りはスクロールして下の方に近づいたときに取得する（下の「単語一覧」を参照）。
+    const [bookSnap] = await Promise.all([
+      db.collection("wordbooks").doc(id).get(),
+      fetchNextWords()
+    ]);
 
     if (!bookSnap.exists) {
       alert("単語帳が見つかりません");
@@ -700,48 +842,26 @@
     }
 
     const wordsDiv = document.getElementById("words");
-
-    let wordsHtml = "";
-
-    let wordNo = 0;
-    wSnap.forEach(d => {
-      const data = d.data();
-      wordNo++;
-
-      const hintHtml = data.hint
-        ? `<div class="wordHint">ヒント: ${escapeHtml(data.hint)}</div>`
-        : "";
-
-      wordsHtml += `
-        <div class="word">
-          <div class="wordMain">
-            <span class="wordNum">${wordNo}.</span>
-            <span>${escapeHtml(data.front)} - ${escapeHtml(data.back)}</span>
-          </div>
-          ${hintHtml}
-        </div>
-      `;
-
-      offlineWords.push({
-        front: data.front || "",
-        hint: data.hint || "",
-        back: data.back || "",
-        note: data.note || ""
-      });
-    });
-
-    wordsDiv.innerHTML = wordsHtml;
+    // キャッシュから表示していた古い一覧を、最新の1ページ目で置き換える
+    wordsDiv.innerHTML = "";
+    renderedCount = 0;
+    renderMoreWords();
+    const wordsHtml = wordsDiv.innerHTML;
+    setupWordsScrollLoading();
 
     // オフラインに保存済みの単語帳は、内容が更新されていれば裏で保存し直しておく
-    // （id/タイトル/単語が変わっても、次にオフラインページを開いたときに古い内容のままにならないように）
+    // （id/タイトル/単語が変わっても、次にオフラインページを開いたときに古い内容のままにならないように）。
+    // オフライン用には全単語が必要なため、この場合だけ残りの単語もまとめて取得する（表示は変えない）
     if (window.VOCABOOST_IS_OFFLINE_SAVED && window.VOCABOOST_IS_OFFLINE_SAVED(id)) {
-      window.VOCABOOST_SAVE_OFFLINE_BOOK({
-        id,
-        title: book.title,
-        description: book.description || "",
-        ownerName: book.ownerName || "",
-        words: offlineWords
-      });
+      loadAllWords().then(() => {
+        window.VOCABOOST_SAVE_OFFLINE_BOOK({
+          id,
+          title: book.title,
+          description: book.description || "",
+          ownerName: book.ownerName || "",
+          words: offlineWords
+        });
+      }).catch(e => console.warn("オフライン保存の更新に失敗しました", e));
     }
     updateOfflineSaveButton();
 
@@ -756,6 +876,7 @@
           title: book.title,
           detailHtml: document.getElementById("detailInfo").innerHTML,
           descriptionHtml: document.getElementById("description").innerHTML,
+          // 1ページ目の分だけ保存する（全単語分だとlocalStorageの容量を圧迫するため）
           wordsHtml
         })
       );
@@ -888,10 +1009,20 @@
       btn.disabled = true;
       btn.innerHTML = `<span class="offlineSpinner"></span>${saved ? "解除中..." : "保存中..."}`;
 
-      setTimeout(() => {
+      setTimeout(async () => {
         if (saved) {
           window.VOCABOOST_REMOVE_OFFLINE_BOOK(id);
         } else {
+          // まだ表示していない（読み込んでいない）単語も含めて保存する
+          try {
+            await loadAllWords();
+          } catch (e) {
+            console.error(e);
+            alert("単語の読み込みに失敗したため、オフラインに保存できませんでした");
+            btn.disabled = false;
+            updateOfflineSaveButton();
+            return;
+          }
           window.VOCABOOST_SAVE_OFFLINE_BOOK({
             id,
             title: document.getElementById("title").textContent,
