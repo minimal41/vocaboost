@@ -117,6 +117,30 @@ service cloud.firestore {
           || isAdmin();
       }
 
+      // 間違いの指摘（view.html）。公開中の単語帳に、作成者以外のログイン中のユーザーが
+      // 本人のuidで送れる。読めるのは単語帳の作成者・送った本人・管理者だけで、
+      // 作成者は対応し終えたら削除する（「対応済みにする」）。
+      match /corrections/{correctionId} {
+        allow read: if isOwner(get(/databases/$(database)/documents/wordbooks/$(bookId)).data.owner)
+          || (isSignedIn() && resource.data.reportedBy == request.auth.uid)
+          || isAdmin();
+        allow create: if isSignedIn()
+          && get(/databases/$(database)/documents/wordbooks/$(bookId)).data.isPublic == true
+          && !isOwner(get(/databases/$(database)/documents/wordbooks/$(bookId)).data.owner)
+          && request.resource.data.keys().hasOnly(['wordIndex', 'wordFront', 'wordBack', 'message', 'reportedBy', 'reporterName', 'createdAt'])
+          && request.resource.data.reportedBy == request.auth.uid
+          && request.resource.data.wordIndex is int
+          && request.resource.data.wordFront is string && request.resource.data.wordFront.size() <= 500
+          && request.resource.data.wordBack is string && request.resource.data.wordBack.size() <= 500
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 500
+          && request.resource.data.reporterName is string && request.resource.data.reporterName.size() <= 100
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(get(/databases/$(database)/documents/wordbooks/$(bookId)).data.owner)
+          || isAdmin();
+      }
+
       // 利用履歴（誰がこの単語帳で暗記・テストをしたか）。ドキュメントIDは利用者のuid。
       // flash.html / test.html（account-widgets.jsのVOCABOOST_RECORD_BOOK_USAGE）が書き込み、
       // view.html で単語帳の作成者だけが一覧を見られる。
@@ -218,6 +242,16 @@ service cloud.firestore {
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.targetUserIds is list &&
         request.resource.data.targetUserIds.size() == 1
+      ) || (
+        // 間違いの指摘（view.html）。宛先はその単語帳の作成者1人だけに限る
+        isSignedIn() &&
+        request.resource.data.target == "book_correction" &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.bookId is string &&
+        request.resource.data.targetUserIds is list &&
+        request.resource.data.targetUserIds.size() == 1 &&
+        request.resource.data.targetUserIds[0] ==
+          get(/databases/$(database)/documents/wordbooks/$(request.resource.data.bookId)).data.owner
       );
       allow update, delete: if isAdmin();
     }

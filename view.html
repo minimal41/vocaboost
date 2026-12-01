@@ -191,6 +191,25 @@
       text-decoration: underline;
       word-break: break-all;
     }
+    /* 説明文に入れた他の単語帳へのリンク（文の途中にも置けるよう、行内のボタンにする） */
+    #description a.bookLinkBtn {
+      display: inline-block;
+      margin: 2px 2px;
+      padding: 2px 10px;
+      border: 1px solid var(--color-accent);
+      border-radius: 999px;
+      background: var(--color-surface);
+      color: var(--color-accent);
+      text-decoration: none;
+      font-size: 0.95em;
+      line-height: 1.6;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+    #description a.bookLinkBtn:hover {
+      background: var(--color-accent);
+      color: var(--color-accent-text);
+    }
     #words{
       user-select: none;
     }
@@ -206,6 +225,87 @@
 
     #btn3{
       user-select: none;
+    }
+
+    /* 作成者以外に表示する「間違いを指摘する」リンク（reportLinkと同じ見た目） */
+    #correctionLink {
+      display: none;
+      width: fit-content;
+      margin: 4px auto 6px;
+      font-size: 12px;
+      color: var(--color-text-sub);
+      text-decoration: underline;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+
+    /* 各単語の右端の「指摘」ボタン（ログイン中の作成者以外にだけ表示する） */
+    .wordFixBtn {
+      display: none;
+      margin-left: auto;
+      flex-shrink: 0;
+      padding: 1px 8px;
+      font-size: 11px;
+      border: 1px solid var(--color-border);
+      border-radius: 999px;
+      background: none;
+      color: var(--color-text-sub);
+      cursor: pointer;
+    }
+    #words.canFix .wordFixBtn {
+      display: inline-block;
+    }
+
+    /* 作成者にだけ表示する「◯件の間違いの指摘」リンク（usageBtnと同じ見た目） */
+    #correctionsBtn {
+      display: none;
+      width: 100%;
+      text-align: center;
+      margin: -6px 0 10px;
+      font-size: 13px;
+      color: var(--color-text-sub);
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    #correctionsBtn:hover { text-decoration: underline; }
+    #correctionsBtn strong { color: var(--color-danger); }
+
+    .correctionTarget {
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--color-bg);
+      margin-bottom: 10px;
+      white-space: pre-wrap;
+    }
+    .correctionItem {
+      border-bottom: 1px solid var(--color-border);
+      padding: 10px 0;
+    }
+    .correctionItem .correctionWord {
+      font-weight: bold;
+      white-space: pre-wrap;
+    }
+    .correctionItem .correctionMessage {
+      margin: 4px 0;
+      white-space: pre-wrap;
+    }
+    .correctionItem .correctionMeta {
+      font-size: 12px;
+      color: var(--color-text-sub);
+    }
+    .correctionItem .correctionActions {
+      margin-top: 6px;
+      display: flex;
+      gap: 8px;
+    }
+    .correctionItem .correctionActions button {
+      font-size: 12px;
+      padding: 4px 10px;
     }
 
     /* リンク扱いの範囲を文字の部分だけにする（以前は横幅いっぱいが押せる範囲になっていた） */
@@ -342,7 +442,7 @@
       margin-top: 15px;
     }
 
-    #reportReason {
+    #reportReason, #correctionMessage {
       width: 100%;
       box-sizing: border-box;
       height: 100px;
@@ -432,7 +532,9 @@
       <div id="detailInfo" class="detail-info"></div>
       <button type="button" id="favoritersBtn" onclick="openFavoritersModal()"></button>
       <button type="button" id="usageBtn" onclick="openUsageModal()"></button>
+      <button type="button" id="correctionsBtn" onclick="openCorrectionsModal()"></button>
       <button type="button" id="offlineSaveBtn" onclick="toggleOfflineSave()"></button>
+      <button type="button" id="correctionLink" onclick="openCorrectionModal(-1)">単語帳の間違いを指摘する</button>
       <button type="button" id="reportLink" onclick="openReportModal()">この単語帳を報告する</button>
       <div id="description" style="display:none"></div>
       <div id="btn3">
@@ -453,6 +555,32 @@
       <div class="modalActions">
         <button type="button" onclick="closeReportModal()">キャンセル</button>
         <button type="button" id="reportSubmitBtn" onclick="submitReport()">通報する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="correctionModal" class="modalOverlay" style="display:none;">
+    <div class="modalBox">
+      <h3>間違いを指摘する</h3>
+      <p class="modalDesc">指摘した内容は、この単語帳の作成者にだけ通知されます。</p>
+      <div id="correctionTarget" class="correctionTarget"></div>
+      <textarea id="correctionMessage" maxlength="500" placeholder="例：「dog」のつづりが「dgo」になっています"></textarea>
+      <div id="correctionMsg" class="notice"></div>
+      <div class="modalActions">
+        <button type="button" onclick="closeCorrectionModal()">キャンセル</button>
+        <button type="button" id="correctionSubmitBtn" onclick="submitCorrection()">送信する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="correctionsModal" class="modalOverlay" style="display:none;">
+    <div class="modalBox">
+      <h3>間違いの指摘</h3>
+      <p class="modalDesc">ほかの人から届いた指摘です（あなただけに表示されます）。直し終わったら「対応済みにする」を押すと一覧から消えます。</p>
+      <div id="correctionsList"><p class="emptyMsg">読み込み中...</p></div>
+      <div class="modalActions">
+        <a class="btn" id="correctionsEditBtn" style="display:none">編集する</a>
+        <button type="button" onclick="closeCorrectionsModal()">閉じる</button>
       </div>
     </div>
   </div>
@@ -677,6 +805,7 @@
           <div class="wordMain">
             <span class="wordNum">${k + 1}.</span>
             <span>${escapeWordHtml(w.front)} - ${escapeWordHtml(w.back)}</span>
+            <button type="button" class="wordFixBtn" data-k="${k}" title="この単語の間違いを指摘する">指摘</button>
           </div>
           ${hintHtml}
         </div>
@@ -821,8 +950,20 @@
 
       // 説明文はユーザー入力のため、必ず先にエスケープしてからURL部分だけをリンクにする
       // （以前はエスケープしておらず、説明文にHTMLを書くと閲覧者の画面でスクリプトが動いてしまっていた）
-      const linkedText = escapeHtml(book.description).replace(
-        /(https?:\/\/[^\s<]+)/g,
+      // 編集画面の「単語帳のリンクを入れる」で入れた [タイトル](view.html?id=単語帳ID) の部分は、
+      // その単語帳へ移動するボタンにする。下のURLのリンク化に巻き込まれないよう、
+      // いったん目印に置き換えてから最後に戻す
+      const bookLinks = [];
+      const withBookLinks = escapeHtml(book.description).replace(
+        /\[([^\]\n]{1,100})\]\((?:https:\/\/minimal41\.github\.io\/vocaboost\/)?view\.html\?id=([A-Za-z0-9_-]{1,100})\)/g,
+        (m, title, bookId) => {
+          bookLinks.push(`<a class="bookLinkBtn" href="view.html?id=${bookId}">📘 ${title}</a>`);
+          return `\u0000${bookLinks.length - 1}\u0000`;
+        }
+      );
+
+      const linkedText = withBookLinks.replace(
+        /(https?:\/\/[^\s<\u0000]+)/g,
         (url) => {
 
           const internalPrefix =
@@ -836,7 +977,7 @@
         }
       );
 
-      descDiv.innerHTML = linkedText;
+      descDiv.innerHTML = linkedText.replace(/\u0000(\d+)\u0000/g, (m, k) => bookLinks[Number(k)]);
       descDiv.style.display = "block";
     } else {
       // 説明文が削除された場合、古い内容がDOMやキャッシュに残らないようクリアする
@@ -936,8 +1077,11 @@
           editBtn.href = `edit.html?id=${id}`;
           loadFavoriters();
           loadUsage();
+          loadCorrections();
         } else {
           document.getElementById("reportLink").style.display = "block";
+          document.getElementById("correctionLink").style.display = "block";
+          document.getElementById("words").classList.add("canFix");
         }
 
         loadFavoriteState(user.uid);
@@ -1173,6 +1317,197 @@
         console.error(e);
         alert("お気に入りの更新に失敗しました");
       }
+    };
+
+    // ===== 間違いの指摘 =====
+    // 閲覧者は、単語ごとの「指摘」ボタンか「単語帳の間違いを指摘する」から送る。
+    // 内容は wordbooks/{id}/corrections に保存し（作成者と送った本人だけが読める）、
+    // 作成者にだけ通知（target: "book_correction"）とプッシュ通知を送る。
+    // 作成者は「◯件の間違いの指摘」から一覧を見て、直したら「対応済みにする」で消す。
+    let correctionWordIndex = -1;
+
+    document.getElementById("words").addEventListener("click", (e) => {
+      const btn = e.target.closest(".wordFixBtn");
+      if (btn) window.openCorrectionModal(Number(btn.dataset.k));
+    });
+
+    window.openCorrectionModal = (k) => {
+      if (!currentUser) {
+        alert("ログインしてください");
+        return;
+      }
+      correctionWordIndex = k >= 0 && offlineWords[k] ? k : -1;
+      const target = document.getElementById("correctionTarget");
+      if (correctionWordIndex >= 0) {
+        const w = offlineWords[correctionWordIndex];
+        target.textContent = `${correctionWordIndex + 1}. ${w.front} - ${w.back}`;
+      } else {
+        target.textContent = "単語帳全体（タイトル・説明文・単語など）";
+      }
+      document.getElementById("correctionMessage").value = "";
+      document.getElementById("correctionMsg").textContent = "";
+      document.getElementById("correctionMsg").className = "notice";
+      document.getElementById("correctionSubmitBtn").disabled = false;
+      document.getElementById("correctionModal").style.display = "flex";
+      document.getElementById("correctionMessage").focus();
+    };
+
+    window.closeCorrectionModal = () => {
+      document.getElementById("correctionModal").style.display = "none";
+    };
+
+    window.submitCorrection = async () => {
+      const submitBtn = document.getElementById("correctionSubmitBtn");
+      if (submitBtn.disabled) return;
+      const message = document.getElementById("correctionMessage").value.trim();
+      const msg = document.getElementById("correctionMsg");
+      if (!message) {
+        msg.className = "notice";
+        msg.textContent = "どこが間違っているかを入力してください";
+        return;
+      }
+      if (!currentUser || !owner || currentUser.uid === owner) return;
+
+      submitBtn.disabled = true;
+      msg.className = "notice";
+      msg.textContent = "送信しています...";
+
+      try {
+        let myName = "名無し";
+        try {
+          const mySnap = await db.collection("users").doc(currentUser.uid).get();
+          myName = (mySnap.exists && mySnap.data().username) || "名無し";
+        } catch (e) { }
+
+        const w = correctionWordIndex >= 0 ? offlineWords[correctionWordIndex] : null;
+        await db.collection("wordbooks").doc(id).collection("corrections").add({
+          wordIndex: correctionWordIndex,
+          wordFront: w ? String(w.front).slice(0, 500) : "",
+          wordBack: w ? String(w.back).slice(0, 500) : "",
+          message: message.slice(0, 500),
+          reportedBy: currentUser.uid,
+          reporterName: myName,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        // 作成者にだけ届く通知（ベル・通知一覧・スマホのプッシュ通知）
+        try {
+          const title = book.title || "(無題)";
+          const about = w ? `「${String(w.front).slice(0, 30)}」` : "";
+          const notifRef = await db.collection("notifications").add({
+            title: "単語帳の間違いが指摘されました",
+            body: `${myName}さんから「${title}」${about ? "の" + about : ""}について指摘がありました`,
+            target: "book_correction",
+            targetUserIds: [owner],
+            bookId: id,
+            link: `view.html?id=${id}&corrections=1`,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            createdBy: currentUser.uid
+          });
+          if (window.VOCABOOST_SEND_PUSH) window.VOCABOOST_SEND_PUSH(notifRef.id);
+        } catch (e) {
+          console.error("指摘の通知に失敗しました", e);
+        }
+
+        msg.className = "success";
+        msg.textContent = "送信しました。作成者に通知しました。";
+        setTimeout(() => { window.closeCorrectionModal(); }, 1200);
+      } catch (e) {
+        console.error(e);
+        msg.className = "notice";
+        msg.textContent = "送信に失敗しました: " + e.message;
+        submitBtn.disabled = false;
+      }
+    };
+
+    // --- 作成者向け: 届いた指摘の一覧 ---
+    let corrections = [];
+
+    function escapeCorrectionHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function updateCorrectionsButton() {
+      const btn = document.getElementById("correctionsBtn");
+      if (!btn) return;
+      btn.innerHTML = `<strong>${corrections.length}</strong>件の間違いの指摘`;
+      btn.style.display = corrections.length ? "block" : "none";
+    }
+
+    async function loadCorrections() {
+      try {
+        const snap = await db.collection("wordbooks").doc(id).collection("corrections")
+          .orderBy("createdAt", "desc").limit(100).get();
+        corrections = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        updateCorrectionsButton();
+        // 通知から開いたときは、そのまま一覧を表示する
+        if (new URLSearchParams(location.search).get("corrections") === "1") {
+          window.openCorrectionsModal();
+        }
+      } catch (e) {
+        console.error("間違いの指摘の取得に失敗しました", e);
+      }
+    }
+
+    function renderCorrections() {
+      const listEl = document.getElementById("correctionsList");
+      if (corrections.length === 0) {
+        listEl.innerHTML = `<p class="emptyMsg">間違いの指摘はありません</p>`;
+        return;
+      }
+      listEl.innerHTML = corrections.map((c, k) => {
+        const date = c.createdAt && c.createdAt.toDate ? c.createdAt.toDate() : null;
+        const dateText = date ? `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}` : "";
+        const wordText = c.wordIndex >= 0
+          ? `${Number(c.wordIndex) + 1}. ${c.wordFront} - ${c.wordBack}`
+          : "単語帳全体";
+        return `
+          <div class="correctionItem">
+            <div class="correctionWord">${escapeCorrectionHtml(wordText)}</div>
+            <div class="correctionMessage">${escapeCorrectionHtml(c.message)}</div>
+            <div class="correctionMeta">
+              <a href="user.html?id=${encodeURIComponent(c.reportedBy || "")}">${escapeCorrectionHtml(c.reporterName || "名無し")}</a>さん ${dateText}
+            </div>
+            <div class="correctionActions">
+              <button type="button" data-resolve="${k}">対応済みにする</button>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    document.getElementById("correctionsList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-resolve]");
+      if (!btn) return;
+      const c = corrections[Number(btn.dataset.resolve)];
+      if (!c) return;
+      btn.disabled = true;
+      try {
+        await db.collection("wordbooks").doc(id).collection("corrections").doc(c.docId).delete();
+        corrections = corrections.filter(x => x !== c);
+        renderCorrections();
+        updateCorrectionsButton();
+      } catch (err) {
+        console.error(err);
+        alert("更新に失敗しました");
+        btn.disabled = false;
+      }
+    });
+
+    window.openCorrectionsModal = () => {
+      renderCorrections();
+      const editBtn = document.getElementById("correctionsEditBtn");
+      editBtn.href = `edit.html?id=${id}`;
+      editBtn.style.display = "inline-block";
+      document.getElementById("correctionsModal").style.display = "flex";
+    };
+
+    window.closeCorrectionsModal = () => {
+      document.getElementById("correctionsModal").style.display = "none";
     };
 
     window.openReportModal = () => {
