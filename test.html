@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, user-scalable=yes">
-  <title>Test</title>
+  <title>テスト - Vocaboost</title>
   <link rel="apple-touch-icon" sizes="512x512" href="./images/icon.png">
   <link rel="icon" type="image/x-icon" href="./images/favicon.ico">
   <link rel="stylesheet" type="text/css" href="style.css">
@@ -648,6 +648,22 @@
     // 結果が空になるため、その場合は作成日時順にフォールバックする
     // 読み込みが終わるまでスタートボタンを押せないようにする
     // （以前は読み込み前に押すと単語が0件扱いになり「すべて正解済みです」と誤表示されていた）
+    // ブラウザのタブや履歴で、どの単語帳か分かるようにページのタイトルに単語帳名を入れる。
+    // 単語帳のページ(view.html)が保存した情報があれば先に使い、その後に最新の名前を取得する
+    (function showBookTitle() {
+      const setTitle = (title) => {
+        if (title) document.title = `${title} - テスト - Vocaboost`;
+      };
+      try {
+        const cached = JSON.parse(localStorage.getItem(`book_${id}`) || "null");
+        if (cached) setTitle(cached.title);
+      } catch (e) { }
+      if (!id) return;
+      db.collection("wordbooks").doc(id).get()
+        .then(snap => { if (snap.exists) setTitle(snap.data().title); })
+        .catch(e => console.warn("単語帳名の取得に失敗しました", e));
+    })();
+
     (async function loadWords() {
       const startBtn = document.getElementById("startBtn");
       try {

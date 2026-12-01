@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, user-scalable=yes">
-  <title>Flash（オフライン） - Vocaboost</title>
+  <title>暗記（オフライン） - Vocaboost</title>
   <link rel="apple-touch-icon" sizes="512x512" href="../images/icon.png">
   <link rel="icon" type="image/x-icon" href="../images/favicon.ico">
   <link rel="stylesheet" type="text/css" href="../style.css">
@@ -409,6 +409,7 @@
       originalWords = savedBook.words || [];
       words = originalWords.slice();
       document.getElementById("bookTitle").textContent = savedBook.title || "フラッシュカード設定";
+      if (savedBook.title) document.title = `${savedBook.title} - 暗記（オフライン） - Vocaboost`;
     }
 
     const hintBtn = document.getElementById("hintBtn");

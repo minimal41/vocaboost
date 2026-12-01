@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, user-scalable=yes">
-  <title>View</title>
+  <title>単語帳 - Vocaboost</title>
   <link rel="apple-touch-icon" sizes="512x512" href="./images/icon.png">
   <link rel="icon" type="image/x-icon" href="./images/favicon.ico">
   <link rel="stylesheet" type="text/css" href="style.css">
@@ -575,6 +575,7 @@
         const data = JSON.parse(cachedBook);
 
         document.getElementById("title").textContent = data.title || "";
+        if (data.title) document.title = `${data.title} - Vocaboost`;
         document.getElementById("detailInfo").innerHTML = data.detailHtml || "";
         document.getElementById("words").innerHTML = data.wordsHtml || "";
 
@@ -760,6 +761,8 @@
     owner = book.owner;
 
     document.getElementById("title").textContent = book.title;
+    // ブラウザのタブや履歴で、どの単語帳か分かるようにページのタイトルにも単語帳名を入れる
+    document.title = `${book.title || "単語帳"} - Vocaboost`;
 
     // XSS対策: テキストをそのまま innerHTML に差し込まないようにエスケープする
     function escapeHtml(str) {

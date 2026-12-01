@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, user-scalable=yes">
-  <title>Test（オフライン） - Vocaboost</title>
+  <title>テスト（オフライン） - Vocaboost</title>
   <link rel="apple-touch-icon" sizes="512x512" href="../images/icon.png">
   <link rel="icon" type="image/x-icon" href="../images/favicon.ico">
   <link rel="stylesheet" type="text/css" href="../style.css">
@@ -531,6 +531,7 @@
     } else {
       words = savedBook.words || [];
       document.getElementById("bookTitle").textContent = savedBook.title || "テスト設定";
+      if (savedBook.title) document.title = `${savedBook.title} - テスト（オフライン） - Vocaboost`;
     }
 
     window.startTest = () => {
