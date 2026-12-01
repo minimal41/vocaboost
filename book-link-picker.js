@@ -66,7 +66,7 @@
   const openBtn = document.createElement("button");
   openBtn.type = "button";
   openBtn.className = "bookLinkInsertBtn";
-  openBtn.textContent = "📘 単語帳のリンクを入れる";
+  openBtn.textContent = "単語帳のリンクを入れる";
   textarea.after(openBtn);
 
   // ボタンを押すと入力欄からフォーカスが外れるため、カーソル位置を覚えておく
