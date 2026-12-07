@@ -158,7 +158,8 @@
 
   function toBook(d) {
     const data = d.data() || {};
-    return { id: d.id, title: data.title || "(無題)", ownerName: data.ownerName || "", isPublic: data.isPublic };
+    const createdAt = data.createdAt && data.createdAt.toMillis ? data.createdAt.toMillis() : 0;
+    return { id: d.id, title: data.title || "(無題)", ownerName: data.ownerName || "", isPublic: data.isPublic, createdAt };
   }
 
   async function loadBaseBooks(db, uid) {
@@ -166,7 +167,8 @@
       db.collection("wordbooks").where("owner", "==", uid).get(),
       db.collection("users").doc(uid).get()
     ]);
-    const mine = mineSnap.docs.map(toBook).sort((a, b) => a.title.localeCompare(b.title, "ja"));
+    // 自分の単語帳は、トップページの一覧と同じく新しく作った順に並べる
+    const mine = mineSnap.docs.map(toBook).sort((a, b) => b.createdAt - a.createdAt);
     const favIds = ((userSnap.exists && userSnap.data().favoriteBookIds) || []).slice(0, 50);
     const favSnaps = await Promise.all(favIds.map(id => db.collection("wordbooks").doc(id).get().catch(() => null)));
     const favorites = favSnaps.filter(s => s && s.exists).map(toBook);
